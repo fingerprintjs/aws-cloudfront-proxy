@@ -41,9 +41,12 @@ jobs:
       - run: pnpm exec playwright install
         working-directory: e2e/tests
 
-      - run: node scripts/downloadGithubRelease.mjs
+      - name: Download release assets
+        run: node scripts/downloadGithubRelease.ts
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          EXPECTED_TAG: ${{ github.event.release.tag_name }}
 
       - run: pnpm build
         working-directory: e2e/website
@@ -100,9 +103,12 @@ jobs:
           role-session-name: GitHub_to_AWS_via_FederatedOIDC
           aws-region: ${{ env.AWS_IAM_AUTH_REGION }}
 
-      - run: node scripts/downloadGithubRelease.mjs
+      - name: Download release assets
+        run: node scripts/downloadGithubRelease.ts
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          EXPECTED_TAG: ${{ github.event.release.tag_name }}
 
       - name: Compare SHA
         run: |
