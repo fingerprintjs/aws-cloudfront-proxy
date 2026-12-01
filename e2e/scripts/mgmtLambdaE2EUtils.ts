@@ -26,7 +26,7 @@ export interface DowngradeTarget {
   downloadUrl: string
 }
 
-// Same naming conventions as scripts/downloadGithubRelease.mjs, including the legacy package name
+// Same naming conventions as scripts/downloadGithubRelease.ts, including the legacy package name
 const PROXY_ASSET_NAMES = ['lambda_latest.zip', 'package.zip']
 
 // Tags come as both `v2.1.1` and `@fingerprint/aws-cloudfront-proxy@2.2.0`
