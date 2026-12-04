@@ -64,6 +64,10 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     }
     return value
   }
+  const optional = (name: string) => {
+    const value = env[name]
+    return value === '' ? undefined : value
+  }
 
   const repository = required('GITHUB_REPOSITORY')
   if (!REPOSITORY_REGEX.test(repository)) {
@@ -75,9 +79,10 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     throw new Error(`RELEASE_ID is not a release id: ${releaseId}`)
   }
 
-  const waitSeconds = Number(env.ASSET_WAIT_SECONDS ?? '600')
-  if (!Number.isInteger(waitSeconds) || waitSeconds < 0) {
-    throw new Error(`ASSET_WAIT_SECONDS should be positive integer: ${env.ASSET_WAIT_SECONDS}`)
+  const rawWaitSeconds = optional('ASSET_WAIT_SECONDS') ?? '600'
+  const waitSeconds = Number(rawWaitSeconds)
+  if (!/^\d+$/.test(rawWaitSeconds) || !Number.isSafeInteger(waitSeconds)) {
+    throw new Error(`ASSET_WAIT_SECONDS should be a non-negative integer: ${rawWaitSeconds}`)
   }
 
   return {
@@ -85,7 +90,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     token: required('GITHUB_TOKEN'),
     releaseId: Number(releaseId),
     expectedTag: required('EXPECTED_TAG'),
-    outDir: env.OUT_DIR !== undefined && env.OUT_DIR !== '' ? env.OUT_DIR : '.',
+    outDir: optional('OUT_DIR') ?? '.',
     waitSeconds,
     pollSeconds: 15,
   }

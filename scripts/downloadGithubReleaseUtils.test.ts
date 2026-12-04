@@ -121,6 +121,24 @@ describe('parseConfig', () => {
   it.each(['abc', '12/../34', '-1', '0', '1e3'])('rejects release id %s', (releaseId) => {
     expect(() => parseConfig({ ...env, RELEASE_ID: releaseId })).toThrow('RELEASE_ID')
   })
+
+  it('treats empty optional values as unset', () => {
+    expect(parseConfig({ ...env, ASSET_WAIT_SECONDS: '', OUT_DIR: '' })).toMatchObject({
+      waitSeconds: 600,
+      outDir: '.',
+    })
+  })
+
+  it.each([
+    ['0', 0],
+    ['30', 30],
+  ])('accepts asset wait %s', (waitSeconds, expected) => {
+    expect(parseConfig({ ...env, ASSET_WAIT_SECONDS: waitSeconds }).waitSeconds).toBe(expected)
+  })
+
+  it.each(['-1', 'abc', '1.5', '1e3', ' '])('rejects asset wait %j', (waitSeconds) => {
+    expect(() => parseConfig({ ...env, ASSET_WAIT_SECONDS: waitSeconds })).toThrow('non-negative integer')
+  })
 })
 
 describe('selectAssets', () => {
