@@ -5,6 +5,7 @@ on:
       - 'mgmt-lambda/**'
       - 'cloudformation/**'
       - 'e2e/scripts/mgmtLambdaE2E*.ts'
+      - 'scripts/releaseAssetNames.ts'
       - '.github/workflows/mgmt-lambda-e2e.yml'
       - 'package.json'
       - 'pnpm-lock.yaml'

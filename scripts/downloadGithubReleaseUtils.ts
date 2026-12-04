@@ -1,7 +1,5 @@
 import { createHash } from 'crypto'
-
-export const EXPECTED_ASSET_NAMES = ['lambda_latest.zip', 'mgmt_lambda_latest.zip'] as const
-export type ExpectedAssetName = (typeof EXPECTED_ASSET_NAMES)[number]
+import { EXPECTED_ASSET_NAMES, type ExpectedAssetName } from './releaseAssetNames.ts'
 
 const GITHUB_API = 'https://api.github.com'
 const GITHUB_API_VERSION = '2022-11-28'
