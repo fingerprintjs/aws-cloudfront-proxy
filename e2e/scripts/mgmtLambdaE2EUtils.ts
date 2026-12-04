@@ -1,3 +1,5 @@
+import { PROXY_LAMBDA_ASSET_NAME } from '../../scripts/releaseAssetNames.ts'
+
 // Matches both the current markup (`<h3>Lambda function version</h3> <p>X</p>`)
 // and the legacy one (`Lambda function version: X`) served by older releases
 const STATUS_VERSION_REGEX = /Lambda function version(?::|<\/h3>\s*<p>)\s*([^<\s]+)/
@@ -26,8 +28,8 @@ export interface DowngradeTarget {
   downloadUrl: string
 }
 
-// Same naming conventions as scripts/downloadGithubRelease.mjs, including the legacy package name
-const PROXY_ASSET_NAMES = ['lambda_latest.zip', 'package.zip']
+const PROXY_ASSET_LEGACY = 'package.zip'
+const PROXY_ASSET_NAMES: string[] = [PROXY_LAMBDA_ASSET_NAME, PROXY_ASSET_LEGACY]
 
 // Tags come as both `v2.1.1` and `@fingerprint/aws-cloudfront-proxy@2.2.0`
 const TAG_VERSION_REGEX = /(\d+\.\d+\.\d+(?:-[\w.]+)?)$/

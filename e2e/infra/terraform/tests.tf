@@ -67,7 +67,7 @@ resource "null_resource" "mock-warden-tests-v4" {
     environment = {
       CLOUDFRONT_WITH_HEADERS_URL    = aws_cloudfront_distribution.with_headers.domain_name
       CLOUDFRONT_WITH_SECRETS_URL    = aws_cloudfront_distribution.with_secret.domain_name
-      CLOUDFRONT_WITH_SECRETS_V4_URL = aws_cloudfront_distribution.with_secret.domain_name
+      CLOUDFRONT_WITH_SECRETS_V4_URL = aws_cloudfront_distribution.with_secret_v4_only.domain_name
       V4_ONLY                        = "true"
       FPJS_BEHAVIOR_PATH             = var.fpjs_behavior_path
       FPJS_AGENT_DOWNLOAD_PATH       = var.fpjs_agent_download_path

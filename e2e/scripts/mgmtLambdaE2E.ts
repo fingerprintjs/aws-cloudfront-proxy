@@ -30,8 +30,6 @@ import { type GitHubRelease, parseStatusVersion, pickDowngradeRelease } from './
  * WARNING: it modifies the target stack (mgmt-lambda code, proxy Lambda code, CloudFront associations).
  */
 
-const RELEASES_URL =
-  'https://api.github.com/repos/fingerprintjs/fingerprint-pro-cloudfront-integration/releases?per_page=50'
 const S3_PACKAGE_URL = `https://${defaults.LAMBDA_DISTRIBUTION_BUCKET}.s3.amazonaws.com/${defaults.LAMBDA_DISTRIBUTION_BUCKET_KEY}`
 const ALL_VARIABLES_SET_TEXT = '✅ All required environment variables are set:'
 // CloudFront propagation is slow, waiters get generous limits (seconds)
@@ -195,8 +193,9 @@ async function downgradeProxy(outputs: StackOutputs, s3Sha: string, statusUrl: s
   step('Picking downgrade target')
   // Authenticated requests avoid the shared unauthenticated rate limit of CI runners
   const githubToken = getEnv('GITHUB_TOKEN', '')
+  const repository = getEnv('GITHUB_REPOSITORY', 'fingerprintjs/aws-cloudfront-proxy')
   const releasesResponse = await fetchOk(
-    RELEASES_URL,
+    `https://api.github.com/repos/${repository}/releases?per_page=50`,
     githubToken === '' ? {} : { Authorization: `Bearer ${githubToken}` }
   )
   const releases = (await releasesResponse.json()) as GitHubRelease[]

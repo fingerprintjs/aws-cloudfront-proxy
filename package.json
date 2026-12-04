@@ -13,7 +13,7 @@
     "build:lambda": "NODE_OPTIONS=\"--max_old_space_size=4098\" vite build",
     "build:mgmt": "NODE_OPTIONS=\"--max_old_space_size=4098\" BUILD_TARGET=mgmt vite build",
     "build": "pnpm clean:dist && pnpm build:lambda && pnpm build:mgmt && cp cloudformation/template.yml dist/template.yml",
-    "build:release": "pnpm build && pnpm prepare-package",
+    "build:release": "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) pnpm build && pnpm prepare-package",
     "lint": "eslint --max-warnings 0",
     "lint:fix": "pnpm lint --fix",
     "test": "vitest run",
