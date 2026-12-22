@@ -141,6 +141,7 @@ Resources:
     Properties:
       CachePolicyConfig:
         Name: !Join [ '-', ['FingerprintProCDNCachePolicy', !Select [4, !Split ['-', !Select [2, !Split ['/', !Ref AWS::StackId]]]]]]
+        Comment: !Join [' ', ['Cache policy for the Fingerprint proxy integration', !Select [4, !Split ['-', !Select [2, !Split ['/', !Ref AWS::StackId]]]]]]
         MinTTL: 0
         MaxTTL: 180
         DefaultTTL: 180
@@ -162,6 +163,7 @@ Resources:
     Condition: CreateCloudFrontDistribution
     Properties:
       DistributionConfig:
+        Comment: !Join [' ', ['Distribution for the Fingerprint proxy integration', !Select [4, !Split ['-', !Select [2, !Split ['/', !Ref AWS::StackId]]]]]]
         Aliases:
           !If
           - AttachDomainToCloudFront
@@ -371,11 +373,17 @@ Outputs:
     Export:
       Name: !Join ['-', ['fingerprint-pro-cloudfront-lambda-version', !Select [4, !Split ['-', !Select [2, !Split ['/', !Ref AWS::StackId]]]]]]
   CachePolicyName:
-    Description: Cache policy name
+    Description: (Deprecated, use CachePolicyId instead) Cache policy ID. Despite the output name, the value is the ID of the cache policy, not its name
     Value:
       Ref: FingerprintProCDNCachePolicy
     Export:
       Name: !Join [ '-', ['FingerprintProCDNCachePolicy', !Select [4, !Split ['-', !Select [2, !Split ['/', !Ref AWS::StackId]]]]]]
+  CachePolicyId:
+    Description: Cache policy ID
+    Value:
+      Ref: FingerprintProCDNCachePolicy
+    Export:
+      Name: !Join ['-', ['fingerprint-pro-cloudfront-cache-policy-id', !Select [4, !Split ['-', !Select [2, !Split ['/', !Ref AWS::StackId]]]]]]
   CloudFrontDistributionId:
     Description: CloudFront distribution Id used in the integration settings
     Value:
