@@ -1,3 +1,10 @@
+## 2.3.0-rc.0
+
+### Minor Changes
+
+- Add a description to the cache policy created by the CloudFormation template ([658a020](https://github.com/fingerprintjs/aws-cloudfront-proxy/commit/658a020ab7a13928040a5461d87d79e9086a27c3))
+- Add the `CachePolicyId` output to the CloudFormation template and deprecate `CachePolicyName`. The value of `CachePolicyName` is the ID of the cache policy, not its name. ([658a020](https://github.com/fingerprintjs/aws-cloudfront-proxy/commit/658a020ab7a13928040a5461d87d79e9086a27c3))
+
 ## 2.2.1
 
 ### Patch Changes
