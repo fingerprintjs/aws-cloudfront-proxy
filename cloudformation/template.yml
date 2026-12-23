@@ -163,6 +163,7 @@ Resources:
     Condition: CreateCloudFrontDistribution
     Properties:
       DistributionConfig:
+        Comment: !Join [' ', ['Distribution for the Fingerprint proxy integration', !Select [4, !Split ['-', !Select [2, !Split ['/', !Ref AWS::StackId]]]]]]
         Aliases:
           !If
           - AttachDomainToCloudFront

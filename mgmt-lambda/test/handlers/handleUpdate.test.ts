@@ -2,6 +2,7 @@ import { mockClient } from 'aws-sdk-client-mock'
 import type { GetFunctionResponse, ListVersionsByFunctionResponse } from '@aws-sdk/client-lambda'
 import {
   GetFunctionCommand,
+  GetFunctionConfigurationCommand,
   LambdaClient,
   ListVersionsByFunctionCommand,
   ResourceNotFoundException,
@@ -269,37 +270,74 @@ describe('Handle mgmt-update', () => {
     expect(cloudFrontMock).toHaveReceivedCommandTimes(CreateInvalidationCommand, 0)
   })
 
-  it('update with the same code', async () => {
-    lambdaMock
-      .on(GetFunctionCommand, {
-        FunctionName: settings.LambdaFunctionName,
-      })
-      .resolvesOnce(existingLambda)
+  describe('update with the same code', () => {
+    const currentCodeSha256 = 'M51rf9QNIaPQTR5+dVKv3H1h1pdogffdb5epfsaoBoN='
+    const getDistributionConfig = (functionVersion: string): GetDistributionConfigResult => {
+      const config = structuredClone(cloudFrontConfigBeforeUpdate)
+      config.DistributionConfig!.CacheBehaviors!.Items![0].LambdaFunctionAssociations!.Items![0].LambdaFunctionARN = `arn:aws:lambda:us-east-1:1234567890:function:fingerprint-pro-lambda-function:${functionVersion}`
+      return config
+    }
 
-    lambdaMock
-      .on(ListVersionsByFunctionCommand, {
-        FunctionName: settings.LambdaFunctionName,
+    beforeEach(() => {
+      lambdaMock.on(GetFunctionCommand, { FunctionName: settings.LambdaFunctionName }).resolves(existingLambda)
+      lambdaMock.on(ListVersionsByFunctionCommand, { FunctionName: settings.LambdaFunctionName }).resolves({
+        Versions: lambdaVersionsAfterUpdateWithSameCode.Versions?.map((version) => ({
+          ...version,
+          Runtime: 'nodejs24.x',
+        })),
       })
-      .resolvesOnce(lambdaVersionsAfterUpdateWithSameCode)
-
-    lambdaMock
-      .on(UpdateFunctionCodeCommand, {
-        S3Bucket: 'fingerprint-pro-cloudfront-integration',
-        S3Key: 'v2/lambda_latest.zip',
-        FunctionName: 'fingerprint-pro-lambda-function',
-        RevisionId: '4a847a75-4dc6-4c7c-971b-459c89be333f',
-        Publish: true,
-      })
-      .resolves({
+      lambdaMock.on(UpdateFunctionCodeCommand).resolves({
         FunctionArn: 'arn:aws:lambda:us-east-1:1234567890:function:fingerprint-pro-lambda-function:3',
         RevisionId: 'b4b060ce-0554-49cb-9639-69c2b5eeef11',
       })
+      cloudFrontMock.on(UpdateDistributionCommand).resolves({})
+      cloudFrontMock.on(CreateInvalidationCommand).resolves({})
+    })
 
-    const result = await handleUpdate(lambdaClient, cloudFrontClient, settings)
-    expect(result.statusCode).toBe(200)
+    it('does nothing if the distribution uses an older version with the same code and runtime', async () => {
+      cloudFrontMock.on(GetDistributionConfigCommand).resolves(getDistributionConfig('1'))
+      lambdaMock.on(GetFunctionConfigurationCommand).resolves({ CodeSha256: currentCodeSha256, Runtime: 'nodejs24.x' })
 
-    expect(lambdaMock).toHaveReceivedCommandTimes(GetFunctionCommand, 1)
-    expect(lambdaMock).toHaveReceivedCommandTimes(UpdateFunctionCodeCommand, 1)
+      const result = await handleUpdate(lambdaClient, cloudFrontClient, settings)
+
+      expect(result.statusCode).toBe(200)
+      expect(JSON.parse(result.body)).toEqual({ status: 'Update is not required' })
+      expect(lambdaMock).toHaveReceivedCommandWith(GetFunctionConfigurationCommand, {
+        FunctionName: 'arn:aws:lambda:us-east-1:1234567890:function:fingerprint-pro-lambda-function:1',
+      })
+      expect(cloudFrontMock).toHaveReceivedCommandTimes(UpdateDistributionCommand, 0)
+    })
+
+    it('does nothing if the distribution has no Fingerprint cache behavior', async () => {
+      const config = getDistributionConfig('1')
+      config.DistributionConfig!.CacheBehaviors = { Quantity: 0, Items: [] }
+      cloudFrontMock.on(GetDistributionConfigCommand).resolves(config)
+
+      const result = await handleUpdate(lambdaClient, cloudFrontClient, settings)
+
+      expect(result.statusCode).toBe(200)
+      expect(JSON.parse(result.body)).toEqual({ status: 'Update is not required' })
+      expect(cloudFrontMock).toHaveReceivedCommandTimes(UpdateDistributionCommand, 0)
+    })
+
+    it.each([
+      ['code', { CodeSha256: 'W28rD7QNIwBRTR4+dVKv3H1h1p4Hqfw2b5epWPuoNqA=', Runtime: 'nodejs24.x' }],
+      ['runtime', { CodeSha256: currentCodeSha256, Runtime: 'nodejs20.x' }],
+    ] as const)('updates the distribution if it uses a version with an outdated %s', async (_, usedVersion) => {
+      cloudFrontMock.on(GetDistributionConfigCommand).resolves(getDistributionConfig('1'))
+      lambdaMock.on(GetFunctionConfigurationCommand).resolves(usedVersion)
+
+      const result = await handleUpdate(lambdaClient, cloudFrontClient, settings)
+
+      expect(result.statusCode).toBe(200)
+      expect(JSON.parse(result.body)).toEqual({ status: 'Update completed' })
+      expect(cloudFrontMock).toHaveReceivedCommandTimes(UpdateDistributionCommand, 1)
+      expect(cloudFrontMock).toHaveReceivedCommandWith(UpdateDistributionCommand, {
+        Id: 'ABCDEF123456',
+        IfMatch: 'ABCDEF123456',
+        DistributionConfig: getDistributionConfig('3').DistributionConfig,
+      })
+    })
   })
 
   it('CloudFront has no fpjs cache behavior', async () => {

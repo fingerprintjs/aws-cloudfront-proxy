@@ -164,16 +164,33 @@ jobs:
           LAMBDA_SHA: ${{ needs.build.outputs.lambda_sha }}
           MGMT_LAMBDA_SHA: ${{ needs.build.outputs.mgmt_lambda_sha }}
 
+      # CloudFormation updates the function code only if its S3 key changes, so the published template
+      # points to a versioned copy of the management Lambda package
+      - name: Prepare CloudFormation template
+        id: template
+        run: |
+          set -euo pipefail
+          mgmt_lambda_key="$S3_PREFIX/mgmt_lambda_$(jq -r .version package.json).zip"
+          bash scripts/prepareTemplate.sh "$mgmt_lambda_key" > template.yml
+          echo "mgmt_lambda_key=$mgmt_lambda_key" >> "$GITHUB_OUTPUT"
+        env:
+          S3_PREFIX: ${{ github.event.release.prerelease && 'v2_rc' || 'v2' }}
+
+      - name: Upload versioned management Lambda package
+        run: aws s3api put-object --body mgmt_lambda_latest.zip --bucket fingerprint-pro-cloudfront-integration --key "$MGMT_LAMBDA_KEY"
+        env:
+          MGMT_LAMBDA_KEY: ${{ steps.template.outputs.mgmt_lambda_key }}
+
       - name: Upload files
         if: ${{ !github.event.release.prerelease }}
         run: |
           aws s3api put-object --body lambda_latest.zip --bucket fingerprint-pro-cloudfront-integration --key v2/lambda_latest.zip
           aws s3api put-object --body mgmt_lambda_latest.zip --bucket fingerprint-pro-cloudfront-integration --key v2/mgmt_lambda_latest.zip
-          aws s3api put-object --body cloudformation/template.yml --bucket fingerprint-pro-cloudfront-integration --key v2/template.yml
+          aws s3api put-object --body template.yml --bucket fingerprint-pro-cloudfront-integration --key v2/template.yml
 
       - name: Upload pre-release files
         if: ${{ github.event.release.prerelease }}
         run: |
           aws s3api put-object --body lambda_latest.zip --bucket fingerprint-pro-cloudfront-integration --key v2_rc/lambda_latest.zip
           aws s3api put-object --body mgmt_lambda_latest.zip --bucket fingerprint-pro-cloudfront-integration --key v2_rc/mgmt_lambda_latest.zip
-          aws s3api put-object --body cloudformation/template.yml --bucket fingerprint-pro-cloudfront-integration --key v2_rc/template.yml
+          aws s3api put-object --body template.yml --bucket fingerprint-pro-cloudfront-integration --key v2_rc/template.yml
