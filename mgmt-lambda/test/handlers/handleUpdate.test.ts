@@ -269,37 +269,62 @@ describe('Handle mgmt-update', () => {
     expect(cloudFrontMock).toHaveReceivedCommandTimes(CreateInvalidationCommand, 0)
   })
 
-  it('update with the same code', async () => {
-    lambdaMock
-      .on(GetFunctionCommand, {
-        FunctionName: settings.LambdaFunctionName,
-      })
-      .resolvesOnce(existingLambda)
+  describe('update with the same code', () => {
+    const getDistributionConfig = (functionVersion: string): GetDistributionConfigResult => {
+      const config = structuredClone(cloudFrontConfigBeforeUpdate)
+      config.DistributionConfig!.CacheBehaviors!.Items![0].LambdaFunctionAssociations!.Items![0].LambdaFunctionARN = `arn:aws:lambda:us-east-1:1234567890:function:fingerprint-pro-lambda-function:${functionVersion}`
+      return config
+    }
 
-    lambdaMock
-      .on(ListVersionsByFunctionCommand, {
-        FunctionName: settings.LambdaFunctionName,
-      })
-      .resolvesOnce(lambdaVersionsAfterUpdateWithSameCode)
-
-    lambdaMock
-      .on(UpdateFunctionCodeCommand, {
-        S3Bucket: 'fingerprint-pro-cloudfront-integration',
-        S3Key: 'v2/lambda_latest.zip',
-        FunctionName: 'fingerprint-pro-lambda-function',
-        RevisionId: '4a847a75-4dc6-4c7c-971b-459c89be333f',
-        Publish: true,
-      })
-      .resolves({
+    beforeEach(() => {
+      lambdaMock.on(GetFunctionCommand, { FunctionName: settings.LambdaFunctionName }).resolves(existingLambda)
+      lambdaMock
+        .on(ListVersionsByFunctionCommand, { FunctionName: settings.LambdaFunctionName })
+        .resolves(lambdaVersionsAfterUpdateWithSameCode)
+      lambdaMock.on(UpdateFunctionCodeCommand).resolves({
         FunctionArn: 'arn:aws:lambda:us-east-1:1234567890:function:fingerprint-pro-lambda-function:3',
         RevisionId: 'b4b060ce-0554-49cb-9639-69c2b5eeef11',
       })
+      cloudFrontMock.on(UpdateDistributionCommand).resolves({})
+      cloudFrontMock.on(CreateInvalidationCommand).resolves({})
+    })
 
-    const result = await handleUpdate(lambdaClient, cloudFrontClient, settings)
-    expect(result.statusCode).toBe(200)
+    it('does nothing if the distribution uses the latest version', async () => {
+      cloudFrontMock.on(GetDistributionConfigCommand).resolves(getDistributionConfig('3'))
 
-    expect(lambdaMock).toHaveReceivedCommandTimes(GetFunctionCommand, 1)
-    expect(lambdaMock).toHaveReceivedCommandTimes(UpdateFunctionCodeCommand, 1)
+      const result = await handleUpdate(lambdaClient, cloudFrontClient, settings)
+
+      expect(result.statusCode).toBe(200)
+      expect(JSON.parse(result.body)).toEqual({ status: 'Update is not required' })
+      expect(cloudFrontMock).toHaveReceivedCommandTimes(UpdateDistributionCommand, 0)
+    })
+
+    it('does nothing if the distribution has no Fingerprint cache behavior', async () => {
+      const config = getDistributionConfig('1')
+      config.DistributionConfig!.CacheBehaviors = { Quantity: 0, Items: [] }
+      cloudFrontMock.on(GetDistributionConfigCommand).resolves(config)
+
+      const result = await handleUpdate(lambdaClient, cloudFrontClient, settings)
+
+      expect(result.statusCode).toBe(200)
+      expect(JSON.parse(result.body)).toEqual({ status: 'Update is not required' })
+      expect(cloudFrontMock).toHaveReceivedCommandTimes(UpdateDistributionCommand, 0)
+    })
+
+    it('updates the distribution if it uses an outdated version', async () => {
+      cloudFrontMock.on(GetDistributionConfigCommand).resolves(getDistributionConfig('1'))
+
+      const result = await handleUpdate(lambdaClient, cloudFrontClient, settings)
+
+      expect(result.statusCode).toBe(200)
+      expect(JSON.parse(result.body)).toEqual({ status: 'Update completed' })
+      expect(cloudFrontMock).toHaveReceivedCommandTimes(UpdateDistributionCommand, 1)
+      expect(cloudFrontMock).toHaveReceivedCommandWith(UpdateDistributionCommand, {
+        Id: 'ABCDEF123456',
+        IfMatch: 'ABCDEF123456',
+        DistributionConfig: getDistributionConfig('3').DistributionConfig,
+      })
+    })
   })
 
   it('CloudFront has no fpjs cache behavior', async () => {

@@ -76,13 +76,26 @@ export async function handleUpdate(
 
   if (currentCodeSha256 === newVersionCodeSha256) {
     console.info(`New version's code SHA256 is equal to the previous $LATEST code SHA256`)
-    return {
-      statusCode: 200,
-      body: JSON.stringify({ status: 'Update is not required' }),
-      headers: {
-        'content-type': 'application/json',
-      },
+    // A CloudFormation stack update can put the distribution back on an older function version,
+    // or change only the function runtime. The code is current in both cases, but the distribution is not.
+    const isDistributionCurrent = await isLatestVersionUsedByDistribution(
+      cloudFrontClient,
+      settings.CFDistributionId,
+      settings.LambdaFunctionName,
+      functionArn
+    )
+    if (isDistributionCurrent) {
+      return {
+        statusCode: 200,
+        body: JSON.stringify({ status: 'Update is not required' }),
+        headers: {
+          'content-type': 'application/json',
+        },
+      }
     }
+    console.info(
+      'CloudFront distribution uses an outdated function version. Continue with updating CloudFront resources...'
+    )
   } else {
     console.info(
       `New version's SHA256 is not equals to the previous one. Continue with updating CloudFront resources...`
@@ -97,6 +110,30 @@ export async function handleUpdate(
       'content-type': 'application/json',
     },
   }
+}
+
+/**
+ * Returns `true` if no Fingerprint cache behavior uses a function version other than `latestFunctionArn`.
+ * @throws {ApiException}
+ */
+async function isLatestVersionUsedByDistribution(
+  cloudFrontClient: CloudFrontClient,
+  cloudFrontDistributionId: string,
+  lambdaFunctionName: string,
+  latestFunctionArn: string
+): Promise<boolean> {
+  const { DistributionConfig } = await cloudFrontClient.send(
+    new GetDistributionConfigCommand({ Id: cloudFrontDistributionId })
+  )
+  if (DistributionConfig === undefined) {
+    throw new ApiException(ErrorCode.CloudFrontDistributionNotFound)
+  }
+
+  const fpCDNOrigins = getFPCDNOrigins(DistributionConfig)
+  return [DistributionConfig.DefaultCacheBehavior, ...(DistributionConfig.CacheBehaviors?.Items ?? [])]
+    .filter((cacheBehavior) => doesCacheBehaviorUseOrigins(cacheBehavior, fpCDNOrigins))
+    .flatMap((cacheBehavior) => getCacheBehaviorLambdaFunctionAssociations(cacheBehavior, lambdaFunctionName))
+    .every((association) => association.LambdaFunctionARN === latestFunctionArn)
 }
 
 /**
