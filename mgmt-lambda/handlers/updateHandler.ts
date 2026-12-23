@@ -13,7 +13,12 @@ import {
   UpdateDistributionCommand,
 } from '@aws-sdk/client-cloudfront'
 import type { FunctionConfiguration, LambdaClient, UpdateFunctionCodeCommandOutput } from '@aws-sdk/client-lambda'
-import { GetFunctionCommand, ListVersionsByFunctionCommand, UpdateFunctionCodeCommand } from '@aws-sdk/client-lambda'
+import {
+  GetFunctionCommand,
+  GetFunctionConfigurationCommand,
+  ListVersionsByFunctionCommand,
+  UpdateFunctionCodeCommand,
+} from '@aws-sdk/client-lambda'
 import { ApiException, ErrorCode } from '../exceptions.ts'
 import { delay } from '../utils/delay.ts'
 import {
@@ -78,12 +83,7 @@ export async function handleUpdate(
     console.info(`New version's code SHA256 is equal to the previous $LATEST code SHA256`)
     // A CloudFormation stack update can put the distribution back on an older function version,
     // or change only the function runtime. The code is current in both cases, but the distribution is not.
-    const isDistributionCurrent = await isLatestVersionUsedByDistribution(
-      cloudFrontClient,
-      settings.CFDistributionId,
-      settings.LambdaFunctionName,
-      functionArn
-    )
+    const isDistributionCurrent = await isDistributionUpToDate(lambdaClient, cloudFrontClient, settings, newVersion)
     if (isDistributionCurrent) {
       return {
         statusCode: 200,
@@ -113,27 +113,42 @@ export async function handleUpdate(
 }
 
 /**
- * Returns `true` if no Fingerprint cache behavior uses a function version other than `latestFunctionArn`.
+ * Checks that every function version used by the distribution has the same code and runtime as `newVersion`.
+ * Version numbers can't be compared, because every update request publishes a new version, even without changes.
  * @throws {ApiException}
+ * @throws {import("@aws-sdk/client-lambda").LambdaServiceException}
  */
-async function isLatestVersionUsedByDistribution(
+async function isDistributionUpToDate(
+  lambdaClient: LambdaClient,
   cloudFrontClient: CloudFrontClient,
-  cloudFrontDistributionId: string,
-  lambdaFunctionName: string,
-  latestFunctionArn: string
+  settings: DeploymentSettings,
+  newVersion: FunctionConfiguration
 ): Promise<boolean> {
   const { DistributionConfig } = await cloudFrontClient.send(
-    new GetDistributionConfigCommand({ Id: cloudFrontDistributionId })
+    new GetDistributionConfigCommand({ Id: settings.CFDistributionId })
   )
   if (DistributionConfig === undefined) {
     throw new ApiException(ErrorCode.CloudFrontDistributionNotFound)
   }
 
   const fpCDNOrigins = getFPCDNOrigins(DistributionConfig)
-  return [DistributionConfig.DefaultCacheBehavior, ...(DistributionConfig.CacheBehaviors?.Items ?? [])]
-    .filter((cacheBehavior) => doesCacheBehaviorUseOrigins(cacheBehavior, fpCDNOrigins))
-    .flatMap((cacheBehavior) => getCacheBehaviorLambdaFunctionAssociations(cacheBehavior, lambdaFunctionName))
-    .every((association) => association.LambdaFunctionARN === latestFunctionArn)
+  const usedVersionArns = new Set(
+    [DistributionConfig.DefaultCacheBehavior, ...(DistributionConfig.CacheBehaviors?.Items ?? [])]
+      .filter((cacheBehavior) => doesCacheBehaviorUseOrigins(cacheBehavior, fpCDNOrigins))
+      .flatMap((cacheBehavior) =>
+        getCacheBehaviorLambdaFunctionAssociations(cacheBehavior, settings.LambdaFunctionName)
+      )
+      .map((association) => association.LambdaFunctionARN)
+  )
+
+  for (const versionArn of usedVersionArns) {
+    const usedVersion = await lambdaClient.send(new GetFunctionConfigurationCommand({ FunctionName: versionArn }))
+    if (usedVersion.CodeSha256 !== newVersion.CodeSha256 || usedVersion.Runtime !== newVersion.Runtime) {
+      return false
+    }
+  }
+
+  return true
 }
 
 /**

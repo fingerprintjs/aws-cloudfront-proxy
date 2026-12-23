@@ -2,6 +2,7 @@ import { mockClient } from 'aws-sdk-client-mock'
 import type { GetFunctionResponse, ListVersionsByFunctionResponse } from '@aws-sdk/client-lambda'
 import {
   GetFunctionCommand,
+  GetFunctionConfigurationCommand,
   LambdaClient,
   ListVersionsByFunctionCommand,
   ResourceNotFoundException,
@@ -270,6 +271,7 @@ describe('Handle mgmt-update', () => {
   })
 
   describe('update with the same code', () => {
+    const currentCodeSha256 = 'M51rf9QNIaPQTR5+dVKv3H1h1pdogffdb5epfsaoBoN='
     const getDistributionConfig = (functionVersion: string): GetDistributionConfigResult => {
       const config = structuredClone(cloudFrontConfigBeforeUpdate)
       config.DistributionConfig!.CacheBehaviors!.Items![0].LambdaFunctionAssociations!.Items![0].LambdaFunctionARN = `arn:aws:lambda:us-east-1:1234567890:function:fingerprint-pro-lambda-function:${functionVersion}`
@@ -278,9 +280,12 @@ describe('Handle mgmt-update', () => {
 
     beforeEach(() => {
       lambdaMock.on(GetFunctionCommand, { FunctionName: settings.LambdaFunctionName }).resolves(existingLambda)
-      lambdaMock
-        .on(ListVersionsByFunctionCommand, { FunctionName: settings.LambdaFunctionName })
-        .resolves(lambdaVersionsAfterUpdateWithSameCode)
+      lambdaMock.on(ListVersionsByFunctionCommand, { FunctionName: settings.LambdaFunctionName }).resolves({
+        Versions: lambdaVersionsAfterUpdateWithSameCode.Versions?.map((version) => ({
+          ...version,
+          Runtime: 'nodejs24.x',
+        })),
+      })
       lambdaMock.on(UpdateFunctionCodeCommand).resolves({
         FunctionArn: 'arn:aws:lambda:us-east-1:1234567890:function:fingerprint-pro-lambda-function:3',
         RevisionId: 'b4b060ce-0554-49cb-9639-69c2b5eeef11',
@@ -289,13 +294,17 @@ describe('Handle mgmt-update', () => {
       cloudFrontMock.on(CreateInvalidationCommand).resolves({})
     })
 
-    it('does nothing if the distribution uses the latest version', async () => {
-      cloudFrontMock.on(GetDistributionConfigCommand).resolves(getDistributionConfig('3'))
+    it('does nothing if the distribution uses an older version with the same code and runtime', async () => {
+      cloudFrontMock.on(GetDistributionConfigCommand).resolves(getDistributionConfig('1'))
+      lambdaMock.on(GetFunctionConfigurationCommand).resolves({ CodeSha256: currentCodeSha256, Runtime: 'nodejs24.x' })
 
       const result = await handleUpdate(lambdaClient, cloudFrontClient, settings)
 
       expect(result.statusCode).toBe(200)
       expect(JSON.parse(result.body)).toEqual({ status: 'Update is not required' })
+      expect(lambdaMock).toHaveReceivedCommandWith(GetFunctionConfigurationCommand, {
+        FunctionName: 'arn:aws:lambda:us-east-1:1234567890:function:fingerprint-pro-lambda-function:1',
+      })
       expect(cloudFrontMock).toHaveReceivedCommandTimes(UpdateDistributionCommand, 0)
     })
 
@@ -311,8 +320,12 @@ describe('Handle mgmt-update', () => {
       expect(cloudFrontMock).toHaveReceivedCommandTimes(UpdateDistributionCommand, 0)
     })
 
-    it('updates the distribution if it uses an outdated version', async () => {
+    it.each([
+      ['code', { CodeSha256: 'W28rD7QNIwBRTR4+dVKv3H1h1p4Hqfw2b5epWPuoNqA=', Runtime: 'nodejs24.x' }],
+      ['runtime', { CodeSha256: currentCodeSha256, Runtime: 'nodejs20.x' }],
+    ] as const)('updates the distribution if it uses a version with an outdated %s', async (_, usedVersion) => {
       cloudFrontMock.on(GetDistributionConfigCommand).resolves(getDistributionConfig('1'))
+      lambdaMock.on(GetFunctionConfigurationCommand).resolves(usedVersion)
 
       const result = await handleUpdate(lambdaClient, cloudFrontClient, settings)
 
